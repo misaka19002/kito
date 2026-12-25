@@ -64,8 +64,15 @@ brew tap misaka19002/tap
 brew install --cask kito
 ```
 
-Or take the disk image from [Releases](https://github.com/misaka19002/kito/releases), open it and
-drag `kito` into Applications. The build is signed ad-hoc — there is no Developer ID certificate
+Or take a build from [Releases](https://github.com/misaka19002/kito/releases). Both shapes carry
+the same signed bundle:
+
+| file | use |
+|---|---|
+| `kito-v<version>.dmg` | open it, drag `kito` into Applications |
+| `kito-v<version>.zip` | unzip, move `kito.app` wherever you keep applications |
+
+Each ships with a `.sha256` next to it. The build is signed ad-hoc — there is no Developer ID certificate
 here — so a browser download arrives with a quarantine bit and macOS will refuse the first launch.
 Clear it once:
 
@@ -82,7 +89,7 @@ git tag v0.0.1 && git push origin v0.0.1
 
 That builds `x86_64-apple-darwin` on GitHub's Intel runner, `macos-15-intel`, refuses to package
 unless `minos` is exactly `15.0`, wraps the binary in `kito.app`, signs it ad-hoc and publishes
-`kito-v0.0.1.dmg` with its sha256. The hash to paste into the cask is printed at the end of the
+`kito-v0.0.1.dmg` and `kito-v0.0.1.zip`, each with its sha256. The hash to paste into the cask is printed at the end of the
 run.
 
 If GitHub does not serve macOS runners on your account — the macOS jobs are then cancelled with
@@ -90,7 +97,7 @@ If GitHub does not serve macOS runners on your account — the macOS jobs are th
 code — build the same disk image on your own Mac in one step:
 
 ```sh
-./scripts/mac-build.sh            # build + assert minos 15.0 / x86_64 + kito-v0.0.1.dmg
+./scripts/mac-build.sh            # build, assert minos 15.0 / x86_64, write .dmg and .zip
 ./scripts/mac-build.sh --check    # the assertions only
 ```
 

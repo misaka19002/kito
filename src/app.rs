@@ -515,10 +515,18 @@ fn content(
         // row instead of being pushed off the edge.
         let width = pane;
         let compact = width < COMPACT;
-        let method_width = if compact { 92.0 } else { 104.0 };
+        // The method field is as wide as its own label needs: a fixed 92 px was stealing the room
+        // the URL wants, which is what left `https://httpbin.or` cut off in a narrow pane.
+        let theme = ui.theme();
+        let char_width = theme.font_size * 0.62;
+        // The chevron and the field's own padding take about 56 px, and below 88 the label starts
+        // to be elided ("G…"), so that is the floor rather than anything tighter.
+        let method_width = (request.method.as_str().chars().count() as f32 * char_width * 0.72
+            + 56.0)
+            .clamp(88.0, 108.0);
         let send_width = 92.0;
-        let gap = 8.0;
-        let inset = 24.0;
+        let gap = if compact { 6.0 } else { 8.0 };
+        let inset = if compact { 16.0 } else { 24.0 };
         let mut clicked = false;
         let mut submitted = false;
 

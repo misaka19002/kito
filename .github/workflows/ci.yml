@@ -110,18 +110,26 @@ jobs:
           codesign --force --timestamp=none --sign - dist/kito.app
           codesign --verify --deep --strict --verbose=2 dist/kito.app
           codesign -dv dist/kito.app 2>&1 | sed -n 's/^Signature=//p'
-      - name: Disk image
+      # Two shapes of the same thing: the drag-to-install disk image, and a plain zip of the
+      # bundle for anyone who would rather not mount anything. ditto keeps the bundle's
+      # extended attributes and symlinks intact, which plain zip does not.
+      - name: Disk image and zip
         run: |
           ln -sfn /Applications dist/Applications
           hdiutil create -volname "kito" -srcfolder dist -ov -format UDZO \
             "kito-${GITHUB_REF_NAME}.dmg"
           hdiutil verify "kito-${GITHUB_REF_NAME}.dmg"
-          shasum -a 256 "kito-${GITHUB_REF_NAME}.dmg" | tee "kito-${GITHUB_REF_NAME}.dmg.sha256"
+          ditto -c -k --sequesterRsrc --keepParent dist/kito.app "kito-${GITHUB_REF_NAME}.zip"
+          for file in "kito-${GITHUB_REF_NAME}.dmg" "kito-${GITHUB_REF_NAME}.zip"; do
+            shasum -a 256 "$file" | tee "$file.sha256"
+          done
       - uses: softprops/action-gh-release@v2
         with:
           files: |
             kito-*.dmg
             kito-*.dmg.sha256
+            kito-*.zip
+            kito-*.zip.sha256
       # The cask needs the hash of this exact dmg; print it for the tap bump.
       - name: Show the cask sha256
         run: awk '{print "sha256 \""$1"\""}' "kito-${GITHUB_REF_NAME}.dmg.sha256"

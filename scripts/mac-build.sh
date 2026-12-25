@@ -48,10 +48,14 @@ echo "==> signature=$(codesign -dv "$app" 2>&1 | sed -n 's/^Signature=//p')"
 
 ln -sfn /Applications dist/Applications
 dmg="kito-v$version.dmg"
-rm -f "$dmg"
+zip="kito-v$version.zip"
+rm -f "$dmg" "$zip"
 hdiutil create -volname "kito" -srcfolder dist -ov -format UDZO "$dmg" >/dev/null
 hdiutil verify "$dmg" >/dev/null
-echo "==> $dmg"
+# ditto rather than zip: it keeps the bundle's extended attributes and symlinks.
+ditto -c -k --sequesterRsrc --keepParent dist/kito.app "$zip"
+echo "==> $dmg  $(shasum -a 256 "$dmg" | awk '{print $1}')"
+echo "==> $zip  $(shasum -a 256 "$zip" | awk '{print $1}')"
 echo "==> cask:"
 echo "    version \"$version\""
 echo "    sha256 \"$(shasum -a 256 "$dmg" | awk '{print $1}')\""
