@@ -72,7 +72,6 @@ jobs:
     name: Intel build for macOS 15
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: macos-15-intel
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -89,10 +88,29 @@ jobs:
             | awk '/LC_BUILD_VERSION/{f=1} f&&/minos/{print $2; exit}')
           echo "minos=$got (want $wanted)"
           [ "$got" = "$wanted" ]
+      # No certificate in this repo, so sign ad-hoc. It does not satisfy Gatekeeper on its own;
+      # what removes the prompt in practice is Homebrew installing the cask, because a curl
+      # download carries no com.apple.quarantine bit. A real Developer ID + notarization is the
+      # only way to make a browser-downloaded copy open cleanly.
+      - name: Sign
+        run: |
+          binary=target/x86_64-apple-darwin/release/kito
+          codesign --force --timestamp=none --sign - "$binary"
+          codesign --verify --strict "$binary"
+          codesign -dv "$binary" 2>&1 | sed -n 's/^Signature=//p'
       - name: Package
         run: |
           cd target/x86_64-apple-darwin/release
           tar czf "kito-${GITHUB_REF_NAME}-x86_64-apple-darwin.tar.gz" kito
+          shasum -a 256 "kito-${GITHUB_REF_NAME}-x86_64-apple-darwin.tar.gz" \
+            | tee "kito-${GITHUB_REF_NAME}-x86_64-apple-darwin.tar.gz.sha256"
       - uses: softprops/action-gh-release@v2
         with:
-          files: target/x86_64-apple-darwin/release/kito-*.tar.gz
+          files: |
+            target/x86_64-apple-darwin/release/kito-*.tar.gz
+            target/x86_64-apple-darwin/release/kito-*.tar.gz.sha256
+      # The cask needs the hash of the signed tarball; print it for the tap bump.
+      - name: Show the cask sha256
+        run: |
+          awk '{print "sha256 \""$1"\""}' \
+            target/x86_64-apple-darwin/release/kito-*.tar.gz.sha256

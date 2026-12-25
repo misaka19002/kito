@@ -29,8 +29,18 @@ arch=$(lipo -archs "$bin")
 echo "==> archs=$arch"
 [ "$arch" = "x86_64" ] || { echo "not an x86_64 binary" >&2; exit 1; }
 
+# Ad-hoc signature: no certificate here, and it is not what clears Gatekeeper either. Homebrew
+# installs the cask without a quarantine bit, which is what actually avoids the prompt.
+codesign --force --timestamp=none --sign - "$bin"
+codesign --verify --strict "$bin"
+echo "==> signature=$(codesign -dv "$bin" 2>&1 | sed -n 's/^Signature=//p')"
+
 [ "${1:-}" = "--check" ] && { echo "ok"; exit 0; }
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-tar czf "target/kito-v$version-x86_64-apple-darwin.tar.gz" -C "$(dirname "$bin")" kito
-echo "==> target/kito-v$version-x86_64-apple-darwin.tar.gz"
+tarball="target/kito-v$version-x86_64-apple-darwin.tar.gz"
+tar czf "$tarball" -C "$(dirname "$bin")" kito
+echo "==> $tarball"
+echo "==> cask:"
+echo "    version \"$version\""
+echo "    sha256 \"$(shasum -a 256 "$tarball" | awk '{print $1}')\""
