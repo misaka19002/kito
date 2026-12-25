@@ -1,0 +1,30 @@
+[package]
+name = "kito"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+description = "A small, fast desktop HTTP client in the spirit of Insomnia, rendered on the CPU with CPUI."
+license = "MIT"
+repository = "https://github.com/misaka19002/kito"
+keywords = ["http", "client", "api", "rest", "gui"]
+categories = ["command-line-utilities", "gui"]
+
+[dependencies]
+cpui = "0.4.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = [
+    "blocking",
+    "json",
+    "gzip",
+    "brotli",
+    "deflate",
+    "charset",
+    "rustls-tls-native-roots",
+] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
