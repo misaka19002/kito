@@ -29,18 +29,29 @@ arch=$(lipo -archs "$bin")
 echo "==> archs=$arch"
 [ "$arch" = "x86_64" ] || { echo "not an x86_64 binary" >&2; exit 1; }
 
-# Ad-hoc signature: no certificate here, and it is not what clears Gatekeeper either. Homebrew
-# installs the cask without a quarantine bit, which is what actually avoids the prompt.
-codesign --force --timestamp=none --sign - "$bin"
-codesign --verify --strict "$bin"
-echo "==> signature=$(codesign -dv "$bin" 2>&1 | sed -n 's/^Signature=//p')"
-
 [ "${1:-}" = "--check" ] && { echo "ok"; exit 0; }
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-tarball="target/kito-v$version-x86_64-apple-darwin.tar.gz"
-tar czf "$tarball" -C "$(dirname "$bin")" kito
-echo "==> $tarball"
+
+# Same bundle layout and plist keys as .github/workflows/ci.yml, so the local dmg and the
+# released one are interchangeable.
+app="dist/kito.app"
+rm -rf dist
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp "$bin" "$app/Contents/MacOS/kito"
+WANTED_MACOS="$wanted" GITHUB_REF_NAME="v$version" python3 -c "import os,plistlib;v=os.environ['GITHUB_REF_NAME'].lstrip('v');plistlib.dump({'CFBundleName':'kito','CFBundleDisplayName':'kito','CFBundleIdentifier':'io.github.misaka19002.kito','CFBundleExecutable':'kito','CFBundlePackageType':'APPL','CFBundleShortVersionString':v,'CFBundleVersion':v,'CFBundleInfoDictionaryVersion':'6.0','LSMinimumSystemVersion':os.environ['WANTED_MACOS'],'NSHighResolutionCapable':True,'NSSupportsAutomaticGraphicsSwitching':True},open('$app/Contents/Info.plist','wb'))"
+plutil -lint "$app/Contents/Info.plist" >/dev/null
+
+codesign --force --timestamp=none --sign - "$app"
+codesign --verify --deep --strict "$app"
+echo "==> signature=$(codesign -dv "$app" 2>&1 | sed -n 's/^Signature=//p')"
+
+ln -sfn /Applications dist/Applications
+dmg="kito-v$version.dmg"
+rm -f "$dmg"
+hdiutil create -volname "kito" -srcfolder dist -ov -format UDZO "$dmg" >/dev/null
+hdiutil verify "$dmg" >/dev/null
+echo "==> $dmg"
 echo "==> cask:"
 echo "    version \"$version\""
-echo "    sha256 \"$(shasum -a 256 "$tarball" | awk '{print $1}')\""
+echo "    sha256 \"$(shasum -a 256 "$dmg" | awk '{print $1}')\""

@@ -72,6 +72,10 @@ jobs:
     name: Intel build for macOS 15
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: macos-15-intel
+    env:
+      # .cargo/config.toml pins the same value for the compiler; this one is what the bundle and
+      # the otool assertion below are held to.
+      WANTED_MACOS: "15.0"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -83,34 +87,42 @@ jobs:
         run: cargo build --release --target x86_64-apple-darwin
       - name: Check the minimum system version
         run: |
-          wanted="15.0"
           got=$(otool -l target/x86_64-apple-darwin/release/kito \
             | awk '/LC_BUILD_VERSION/{f=1} f&&/minos/{print $2; exit}')
-          echo "minos=$got (want $wanted)"
-          [ "$got" = "$wanted" ]
-      # No certificate in this repo, so sign ad-hoc. It does not satisfy Gatekeeper on its own;
-      # what removes the prompt in practice is Homebrew installing the cask, because a curl
-      # download carries no com.apple.quarantine bit. A real Developer ID + notarization is the
-      # only way to make a browser-downloaded copy open cleanly.
+          echo "minos=$got (want $WANTED_MACOS)"
+          [ "$got" = "$WANTED_MACOS" ]
+      # kito is a GUI app, so it ships as a bundle inside a drag-to-install disk image.
+      - name: Bundle
+        run: |
+          app=dist/kito.app
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          cp target/x86_64-apple-darwin/release/kito "$app/Contents/MacOS/kito"
+          # Written with plistlib: an indented YAML heredoc would put whitespace before <?xml,
+          # which Info.plist does not tolerate.
+          python3 -c "import os,plistlib;v=os.environ['GITHUB_REF_NAME'].lstrip('v');plistlib.dump({'CFBundleName':'kito','CFBundleDisplayName':'kito','CFBundleIdentifier':'io.github.misaka19002.kito','CFBundleExecutable':'kito','CFBundlePackageType':'APPL','CFBundleShortVersionString':v,'CFBundleVersion':v,'CFBundleInfoDictionaryVersion':'6.0','LSMinimumSystemVersion':os.environ['WANTED_MACOS'],'NSHighResolutionCapable':True,'NSSupportsAutomaticGraphicsSwitching':True},open('dist/kito.app/Contents/Info.plist','wb'))"
+          plutil -lint "$app/Contents/Info.plist"
+      # No certificate in this repo, so sign ad-hoc. That is enough for the bundle to launch
+      # locally, but it does not satisfy Gatekeeper; what avoids the prompt in practice is
+      # Homebrew installing the cask, since a curl download carries no com.apple.quarantine bit.
+      # Only a Developer ID certificate plus notarization clears a browser-downloaded copy.
       - name: Sign
         run: |
-          binary=target/x86_64-apple-darwin/release/kito
-          codesign --force --timestamp=none --sign - "$binary"
-          codesign --verify --strict "$binary"
-          codesign -dv "$binary" 2>&1 | sed -n 's/^Signature=//p'
-      - name: Package
+          codesign --force --timestamp=none --sign - dist/kito.app
+          codesign --verify --deep --strict --verbose=2 dist/kito.app
+          codesign -dv dist/kito.app 2>&1 | sed -n 's/^Signature=//p'
+      - name: Disk image
         run: |
-          cd target/x86_64-apple-darwin/release
-          tar czf "kito-${GITHUB_REF_NAME}-x86_64-apple-darwin.tar.gz" kito
-          shasum -a 256 "kito-${GITHUB_REF_NAME}-x86_64-apple-darwin.tar.gz" \
-            | tee "kito-${GITHUB_REF_NAME}-x86_64-apple-darwin.tar.gz.sha256"
+          ln -sfn /Applications dist/Applications
+          hdiutil create -volname "kito" -srcfolder dist -ov -format UDZO \
+            "kito-${GITHUB_REF_NAME}.dmg"
+          hdiutil verify "kito-${GITHUB_REF_NAME}.dmg"
+          shasum -a 256 "kito-${GITHUB_REF_NAME}.dmg" | tee "kito-${GITHUB_REF_NAME}.dmg.sha256"
       - uses: softprops/action-gh-release@v2
         with:
           files: |
-            target/x86_64-apple-darwin/release/kito-*.tar.gz
-            target/x86_64-apple-darwin/release/kito-*.tar.gz.sha256
-      # The cask needs the hash of the signed tarball; print it for the tap bump.
+            kito-*.dmg
+            kito-*.dmg.sha256
+      # The cask needs the hash of this exact dmg; print it for the tap bump.
       - name: Show the cask sha256
-        run: |
-          awk '{print "sha256 \""$1"\""}' \
-            target/x86_64-apple-darwin/release/kito-*.tar.gz.sha256
+        run: awk '{print "sha256 \""$1"\""}' "kito-${GITHUB_REF_NAME}.dmg.sha256"
+
