@@ -1,6 +1,6 @@
 [package]
 name = "kito"
-version = "0.1.0"
+version = "0.0.1"
 edition = "2021"
 rust-version = "1.89"
 description = "A small, fast desktop HTTP client in the spirit of Insomnia, rendered on the CPU with CPUI."

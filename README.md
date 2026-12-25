@@ -61,7 +61,7 @@ Pushing a tag builds and attaches that tarball on GitHub's Intel runner, `macos-
 fails the job unless `minos` is exactly `15.0`:
 
 ```sh
-git tag v0.1.0 && git push origin v0.1.0
+git tag v0.0.1 && git push origin v0.0.1
 ```
 
 If GitHub does not serve macOS runners on your account — the macOS jobs are then cancelled with
