@@ -14,7 +14,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(job) = shot::Shot::from_args(&args)? {
         return job.render();
     }
-    let options = Options::new("kito").size(1180, 760).min_size(820, 520);
+    // The interface draws its own title bar: the window keeps its buttons (the traffic lights on
+    // macOS) but the content extends into the strip they sit in, so the sidebar switch can share
+    // their row the way winc puts it next to them.
+    let options = Options::new("kito")
+        .size(1180, 760)
+        .min_size(820, 520)
+        .integrated_title_bar(true);
     cpui::run(options, app::Kito::new())?;
     Ok(())
 }

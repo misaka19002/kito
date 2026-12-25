@@ -22,6 +22,15 @@ const COMPACT: f32 = 560.0;
 const SPLIT: f32 = 5.0;
 /// Left inset per level of the tree.
 const INDENT: f32 = 13.0;
+/// Width the window's own buttons take at the start of the title row. The traffic lights are drawn
+/// by the system over the content, ending about 74 px in, and the sidebar switch starts just past
+/// them: winc's `first_button_x` takes the buttons' measured end and adds the gap between two
+/// neighbours (16 px, less the room around the smaller icon). The same constant is used everywhere
+/// so a headless render matches what the window shows.
+const WINDOW_BUTTONS: f32 = 78.0;
+/// Height of the title row, matching the strip the traffic lights sit in so the switch lines up
+/// with them.
+const TITLE_ROW: f32 = 30.0;
 
 const METHODS: [(Method, &str); 7] = [
     (Method::Get, "GET"),
@@ -74,6 +83,7 @@ enum Action {
     NewFolder(Option<u64>),
     Delete(u64),
     Send(u64),
+    ToggleSidebar,
 }
 
 pub struct Kito {
@@ -86,6 +96,8 @@ pub struct Kito {
     active: Option<u64>,
     views: HashMap<u64, View>,
     sidebar_width: f32,
+    /// Whether the sidebar is showing; switching it slides it out of and back into the window.
+    sidebar_open: bool,
     /// Height of the request editor above the response.
     editor_height: f32,
     sender: Sender<(u64, Outcome)>,
@@ -123,6 +135,7 @@ impl Kito {
             active: first,
             views,
             sidebar_width: 272.0,
+            sidebar_open: true,
             editor_height: 260.0,
             sender,
             receiver,
@@ -185,6 +198,7 @@ impl Kito {
                     self.dirty = true;
                 }
             }
+            Action::ToggleSidebar => self.sidebar_open = !self.sidebar_open,
             Action::Send(id) => {
                 let Some(request) = self.workspace.request(id).cloned() else {
                     return;
@@ -231,6 +245,7 @@ impl App for Kito {
                 active,
                 views,
                 sidebar_width,
+                sidebar_open,
                 editor_height,
                 dirty,
                 ..
@@ -247,34 +262,69 @@ impl App for Kito {
             let was_dirty = *dirty;
 
             ui.column().w_fill().h_fill().children(|ui| {
-                header(ui, snapshot, was_dirty);
+                header(ui, snapshot, was_dirty, *sidebar_open, &mut left);
                 ui.separator();
+                // The sidebar slides in and out instead of appearing or disappearing: `shown` eases
+                // between 0 and 1 (cpui asks for frames until it settles), and the pane and the
+                // content beside it follow it, as winc's sidebar does.
+                let shown = ui.animate("sidebar", if *sidebar_open { 1.0 } else { 0.0 });
+                let visible = (*sidebar_width * shown).round();
                 // Inside a resizable pane `ui.available_width()` reports the outer width, not the
                 // pane's, so the pane width is derived from the window and the split here. SPLIT is
-                // the divider the widget reserves between the panes.
-                let pane = (ui.available_width() - *sidebar_width - SPLIT).max(0.0);
-                ui.resizable(sidebar_width)
-                    .min(SIDEBAR_MIN)
-                    .max(SIDEBAR_MAX)
-                    .first(|ui| tree(ui, snapshot, expanded, selected, &mut left))
-                    .second(|ui| {
-                        // The pane's Ui reports the outer width, so the column is given the pane
-                        // width explicitly; everything inside then fills that, not the window.
-                        ui.column().w(pane).h_fill().children(|ui| {
-                            content(
-                                ui,
-                                pane,
-                                snapshot,
-                                tabs,
-                                active,
-                                &mut draft,
-                                &mut view,
-                                editor_height,
-                                &mut edits,
-                                &mut right,
-                            )
-                        })
+                // the divider the widget reserves between the panes, and it goes away with the
+                // sidebar.
+                let outer = ui.available_width();
+                // With the sidebar gone the content would sit against the window edge, where the
+                // split used to separate it; it keeps a margin of its own instead.
+                let split = if visible > 0.0 { SPLIT } else { 10.0 };
+                let pane = (outer - visible - split).max(0.0);
+                let mut column = |ui: &mut Ui<'_>, draft: &mut Option<Request>, view: &mut View| {
+                    // The pane's Ui reports the outer width, so the column is given the pane
+                    // width explicitly; everything inside then fills that, not the window.
+                    ui.column().w(pane).h_fill().children(|ui| {
+                        content(
+                            ui,
+                            pane,
+                            snapshot,
+                            tabs,
+                            active,
+                            draft,
+                            view,
+                            editor_height,
+                            &mut edits,
+                            &mut right,
+                        )
                     });
+                };
+                if visible <= 0.0 {
+                    ui.column()
+                        .w(outer)
+                        .h_fill()
+                        .pl(split)
+                        .children(|ui| column(ui, &mut draft, &mut view));
+                } else {
+                    // The pane is what the widget hands back while the user drags the divider; the
+                    // animated width goes in, and only a dragged one comes back out.
+                    let mut width = visible;
+                    ui.resizable(&mut width)
+                        .min(SIDEBAR_MIN * shown)
+                        .max(SIDEBAR_MAX)
+                        .first(|ui| {
+                            // Laid out at the width the sidebar has when fully open and shifted
+                            // left as it closes, so it leaves the window rather than being
+                            // squeezed; the pane clips what is left of it.
+                            let slide = -(*sidebar_width - visible);
+                            ui.column()
+                                .w(*sidebar_width)
+                                .h_fill()
+                                .translate(slide, 0.0)
+                                .children(|ui| tree(ui, snapshot, expanded, selected, &mut left))
+                        })
+                        .second(|ui| column(ui, &mut draft, &mut view));
+                    if shown >= 1.0 && width > 0.0 {
+                        *sidebar_width = width;
+                    }
+                }
             });
 
             // The edits go back into the tree, unless the tab changed under them.
@@ -316,16 +366,43 @@ impl App for Kito {
     }
 }
 
-fn header(ui: &mut Ui<'_>, workspace: &Workspace, dirty: bool) {
+/// The title row: the window's own buttons end at [`WINDOW_BUTTONS`], the sidebar switch sits
+/// right after them on the same line (winc's `first_button_x` does the same with the traffic
+/// lights), then the project and its state. The empty part of the row drags the window.
+fn header(
+    ui: &mut Ui<'_>,
+    workspace: &Workspace,
+    dirty: bool,
+    open: bool,
+    actions: &mut Vec<Action>,
+) {
     let theme = ui.theme();
+    let (icon, tip) = if open {
+        (IconName::Sidebar, "Hide sidebar")
+    } else {
+        (IconName::SidebarCollapsed, "Show sidebar")
+    };
     ui.row()
         .w_fill()
-        .px(14)
-        .py(9)
-        .gap(10)
+        .h(TITLE_ROW)
+        .pl(WINDOW_BUTTONS + 8.0)
+        .pr(14)
+        .gap(8)
         .items_center()
+        .drag_window()
         .children(|ui| {
-            ui.text("kito").text_size(15.0).font_bold();
+            if ui
+                .button("")
+                .icon(icon)
+                .ghost()
+                .small()
+                .icon_only()
+                .tooltip(tip)
+                .clicked()
+            {
+                actions.push(Action::ToggleSidebar);
+            }
+            ui.text("kito").text_size(14.0).font_bold();
             ui.spacer();
             ui.text(format!("{} requests", workspace.request_count()))
                 .text_sm()
@@ -386,8 +463,22 @@ fn tree(
             });
 
         ui.scroll().w_fill().h_fill().children(|ui| {
+            // Every folder's fold is eased here, at one stable place in the interface, so a fold
+            // keeps its progress while the rows it hides come and go.
+            let mut turns = HashMap::new();
+            fold_turns(ui, &workspace.tree, expanded, &mut turns);
+            let row = ui.theme().row_height + 1.0;
             ui.column().w_fill().gap(1).children(|ui| {
-                nodes(ui, &workspace.tree, 0, expanded, selected, actions);
+                nodes(
+                    ui,
+                    &workspace.tree,
+                    0,
+                    expanded,
+                    &turns,
+                    row,
+                    selected,
+                    actions,
+                );
             });
         });
 
@@ -421,24 +512,62 @@ fn tree(
     }
 }
 
+/// Eases each folder between closed (0) and open (1) and collects the progress by folder id.
+fn fold_turns(
+    ui: &mut Ui<'_>,
+    entries: &[Node],
+    expanded: &HashSet<u64>,
+    turns: &mut HashMap<u64, f32>,
+) {
+    for node in entries {
+        if let Node::Folder(folder) = node {
+            let open = expanded.contains(&folder.id);
+            let turn = ui.animate(("fold", folder.id), if open { 1.0 } else { 0.0 });
+            turns.insert(folder.id, turn);
+            if open {
+                fold_turns(ui, &folder.children, expanded, turns);
+            }
+        }
+    }
+}
+
+/// Height a folder's children take once it is open: every row they show, each one row tall.
+fn fold_height(entries: &[Node], expanded: &HashSet<u64>, row: f32) -> f32 {
+    entries
+        .iter()
+        .map(|node| match node {
+            Node::Folder(folder) if expanded.contains(&folder.id) => {
+                row + fold_height(&folder.children, expanded, row)
+            }
+            _ => row,
+        })
+        .sum()
+}
+
+#[allow(clippy::too_many_arguments)]
 fn nodes(
     ui: &mut Ui<'_>,
     entries: &[Node],
     depth: usize,
     expanded: &mut HashSet<u64>,
+    turns: &HashMap<u64, f32>,
+    row: f32,
     selected: &mut Option<u64>,
     actions: &mut Vec<Action>,
 ) {
     for node in entries {
+        let turn = match node {
+            Node::Folder(folder) => turns.get(&folder.id).copied().unwrap_or(0.0),
+            Node::Request(_) => 0.0,
+        };
         ui.row()
             .w_fill()
             .pl(8.0 + depth as f32 * INDENT)
             .children(|ui| match node {
                 Node::Folder(folder) => {
-                    let open = expanded.contains(&folder.id);
                     ui.row().w_fill().gap(2).items_center().children(|ui| {
                         ui.sidebar_item(selected, Some(folder.id), &folder.name)
-                            .icon(if open {
+                            .icon(if turn >= 0.5 {
                                 IconName::ChevronDown
                             } else {
                                 IconName::ChevronRight
@@ -468,8 +597,41 @@ fn nodes(
             });
 
         if let Node::Folder(folder) = node {
-            if expanded.contains(&folder.id) {
-                nodes(ui, &folder.children, depth + 1, expanded, selected, actions);
+            if turn <= 0.0 {
+                continue;
+            }
+            // While a folder opens or closes its rows are clipped to the part already revealed, so
+            // the rows below it slide instead of jumping (winc's `TreeMotion::hidden`).
+            if turn >= 1.0 {
+                nodes(
+                    ui,
+                    &folder.children,
+                    depth + 1,
+                    expanded,
+                    turns,
+                    row,
+                    selected,
+                    actions,
+                );
+            } else {
+                let full = fold_height(&folder.children, expanded, row);
+                ui.column()
+                    .w_fill()
+                    .h(full * turn)
+                    .gap(1)
+                    .overflow_hidden()
+                    .children(|ui| {
+                        nodes(
+                            ui,
+                            &folder.children,
+                            depth + 1,
+                            expanded,
+                            turns,
+                            row,
+                            selected,
+                            actions,
+                        );
+                    });
             }
         }
     }

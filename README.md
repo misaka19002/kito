@@ -8,15 +8,24 @@ context, no browser runtime, an idle window under 30 MB.
 
 ![kito](docs/screenshot.png)
 
+With the sidebar switched away — the request takes the window:
+
+![kito with the sidebar hidden](docs/screenshot-collapsed.png)
+
 ## What it does
 
+- **A title row of its own** — the window keeps its buttons (the traffic lights on macOS) and the
+  interface draws the strip they sit in: the sidebar switch comes right after them on the same row,
+  where winc puts it, and the rest of the row drags the window.
 - **A project tree** — collections and folders nested to any depth, requests under them, each
-  tagged with its method. Folders fold away; `+` on a folder adds a request inside it.
+  tagged with its method. Folders fold away with their rows sliding rather than jumping; `+` on a
+  folder adds a request inside it.
 - **Tabs** — open several requests at once, each keeping its own Params/Headers/Body view and its
   own response. `✕` closes one.
 - **Draggable splits** — the divider between the tree and the request, and the one between the
   request and the response, drag to whatever size you want; the width and height are remembered
-  while the app runs.
+  while the app runs. The switch in the title row slides the whole sidebar out to the left and back,
+  and the request takes the window while it is gone.
 - **Requests** — method, URL, query parameters, headers, and a body that is none, JSON, text or
   form encoded. Enabled-but-empty parameters are left out; a JSON body is sent with
   `Content-Type: application/json` unless a header says otherwise. <kbd>Enter</kbd> in the URL
