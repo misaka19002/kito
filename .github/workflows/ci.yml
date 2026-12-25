@@ -12,8 +12,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-13 is the Intel runner, the machine kito is meant for.
-        os: [macos-13, macos-14, ubuntu-latest]
+        # macos-15-intel is the Intel runner, the machine kito is packaged for.
+        os: [macos-15-intel, macos-14, ubuntu-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -28,3 +28,31 @@ jobs:
         run: cargo test
       - name: Build
         run: cargo build --release
+
+  package:
+    name: Intel build for macOS 15
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      # .cargo/config.toml pins MACOSX_DEPLOYMENT_TARGET to 15.0 for the whole build.
+      - name: Build
+        run: cargo build --release --target x86_64-apple-darwin
+      - name: Check the minimum system version
+        run: |
+          wanted="15.0"
+          got=$(otool -l target/x86_64-apple-darwin/release/kito \
+            | awk '/LC_BUILD_VERSION/{f=1} f&&/minos/{print $2; exit}')
+          echo "minos=$got (want $wanted)"
+          [ "$got" = "$wanted" ]
+      - name: Package
+        run: |
+          cd target/x86_64-apple-darwin/release
+          tar czf "kito-${GITHUB_REF_NAME}-x86_64-apple-darwin.tar.gz" kito
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: target/x86_64-apple-darwin/release/kito-*.tar.gz

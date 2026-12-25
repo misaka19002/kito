@@ -40,12 +40,28 @@ cargo run --release
 
 ### On an Intel Mac
 
-CPUI needs macOS 13 or newer. A build for this machine targets `x86_64-apple-darwin`:
+The packaged build is `x86_64-apple-darwin` with a minimum system version of **macOS 15**.
+`.cargo/config.toml` pins `MACOSX_DEPLOYMENT_TARGET=15.0`, so both the Rust code and the C
+libraries linked into it agree on that floor:
 
 ```sh
 rustup target add x86_64-apple-darwin
 cargo build --release --target x86_64-apple-darwin
 open target/x86_64-apple-darwin/release/kito
+```
+
+Check the floor the binary actually carries:
+
+```sh
+otool -l target/x86_64-apple-darwin/release/kito | awk '/LC_BUILD_VERSION/,/sdk/'
+#   minos 15.0
+```
+
+Pushing a tag builds and attaches that tarball on GitHub's Intel runner, `macos-15-intel`, and
+fails the job unless `minos` is exactly `15.0`:
+
+```sh
+git tag v0.1.0 && git push origin v0.1.0
 ```
 
 For a binary that runs on both Intel and Apple Silicon, build both targets and join them:

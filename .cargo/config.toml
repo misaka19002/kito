@@ -1,0 +1,5 @@
+# The packaged build of kito targets macOS 15 on Intel. Cargo passes this to rustc and to the
+# build scripts of C dependencies, so the binary and everything linked into it agree on the
+# minimum system version. Other platforms ignore it.
+[env]
+MACOSX_DEPLOYMENT_TARGET = "15.0"
