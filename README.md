@@ -93,12 +93,12 @@ Homebrew is the smoother path precisely because `curl` downloads carry no quaran
 prompt never appears. Releasing needs a tag:
 
 ```sh
-git tag v0.0.1 && git push origin v0.0.1
+git tag v0.0.2 && git push origin v0.0.2
 ```
 
 That builds `x86_64-apple-darwin` on GitHub's Intel runner, `macos-15-intel`, refuses to package
 unless `minos` is exactly `15.0`, wraps the binary in `kito.app`, signs it ad-hoc and publishes
-`kito-v0.0.1.dmg` and `kito-v0.0.1.zip`, each with its sha256. The hash to paste into the cask is printed at the end of the
+`kito-v0.0.2.dmg` and `kito-v0.0.2.zip`, each with its sha256. The hash to paste into the cask is printed at the end of the
 run.
 
 If GitHub does not serve macOS runners on your account — the macOS jobs are then cancelled with
