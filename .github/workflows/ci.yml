@@ -38,8 +38,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-15-intel is the Intel runner; macos-14 is Apple Silicon.
-        os: [macos-15-intel, macos-14]
+        # Only the Intel runner kito ships for. Listing macos-14 alongside it breaks the whole
+        # job on accounts that cannot place that image ("The configuration
+        # 'macos-14-arm64-us-default' is not supported"), and the arm64 build proves nothing
+        # about the x86_64 binary anyway.
+        os: [macos-15-intel]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

@@ -65,8 +65,15 @@ git tag v0.1.0 && git push origin v0.1.0
 ```
 
 If GitHub does not serve macOS runners on your account — the macOS jobs are then cancelled with
-`The configuration 'macos-…' is not supported` — the workflow's Linux job still runs, and the
-commands above build the same binary on your own Mac. That path needs no runner at all.
+`The configuration 'macos-…' is not supported`, which is about the runner image and not about the
+code — build and check the same thing on your own Mac in one step:
+
+```sh
+./scripts/mac-build.sh            # build + assert minos 15.0 / x86_64 + tarball in target/
+./scripts/mac-build.sh --check    # the assertions only
+```
+
+That script needs no runner at all, and it is what verifies the floor when CI cannot.
 
 For a binary that runs on both Intel and Apple Silicon, build both targets and join them:
 
