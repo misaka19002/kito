@@ -348,6 +348,7 @@ fn tree(
     actions: &mut Vec<Action>,
 ) {
     let before = *selected;
+    let theme = ui.theme();
 
     ui.column().w_fill().h_fill().py(6).children(|ui| {
         ui.row()
@@ -372,7 +373,7 @@ fn tree(
                     }
                     if ui
                         .button("")
-                        .icon(IconName::Plus)
+                        .icon(IconName::FilePlus)
                         .ghost()
                         .small()
                         .icon_only()
@@ -389,6 +390,21 @@ fn tree(
                 nodes(ui, &workspace.tree, 0, expanded, selected, actions);
             });
         });
+
+        // The footer winc puts a collapsed section in: here, where the tree is kept.
+        ui.separator();
+        ui.row()
+            .w_fill()
+            .px(10)
+            .py(5)
+            .gap(7)
+            .items_center()
+            .children(|ui| {
+                ui.icon(IconName::TableOfContents)
+                    .text_color(theme.muted_foreground)
+                    .tooltip(Workspace::path().display().to_string());
+                ui.text("workspace.json").text_sm().muted().truncate();
+            });
     });
 
     // A folder is a twisty, not a selection: clicking one opens or closes it and leaves the open
@@ -441,7 +457,12 @@ fn nodes(
                     });
                 }
                 Node::Request(request) => {
+                    let icon = match request.body_kind {
+                        BodyKind::Json => IconName::FileJson,
+                        _ => IconName::File,
+                    };
                     ui.sidebar_item(selected, Some(request.id), &request.name)
+                        .icon(icon)
                         .badge(request.method.as_str());
                 }
             });
@@ -631,13 +652,19 @@ fn tab_strip(
                         .text_sm()
                         .font_semibold()
                         .text_color(method_color(request.method));
+                    let icon = match request.body_kind {
+                        BodyKind::Json => IconName::FileJson,
+                        _ => IconName::File,
+                    };
                     let clicked = if current {
                         ui.button(request.name.as_str())
+                            .icon(icon)
                             .small()
                             .response()
                             .clicked()
                     } else {
                         ui.button(request.name.as_str())
+                            .icon(icon)
                             .ghost()
                             .small()
                             .response()
