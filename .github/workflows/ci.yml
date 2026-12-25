@@ -7,6 +7,11 @@ on:
     tags: ['v*']
   pull_request:
 
+# Creating a release needs write access; the default token is read-only, which fails the
+# package job at the last step with "Resource not accessible by integration".
+permissions:
+  contents: write
+
 jobs:
   check:
     name: ${{ matrix.os }}
@@ -36,6 +41,9 @@ jobs:
   check-macos:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    # A tag run already builds this exact thing on this exact runner in `package`; skip the
+    # duplicate here so one Intel machine is spent per release instead of two.
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
     continue-on-error: true
     strategy:
       fail-fast: false
