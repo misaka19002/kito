@@ -64,6 +64,10 @@ fails the job unless `minos` is exactly `15.0`:
 git tag v0.1.0 && git push origin v0.1.0
 ```
 
+If GitHub does not serve macOS runners on your account — the macOS jobs are then cancelled with
+`The configuration 'macos-…' is not supported` — the workflow's Linux job still runs, and the
+commands above build the same binary on your own Mac. That path needs no runner at all.
+
 For a binary that runs on both Intel and Apple Silicon, build both targets and join them:
 
 ```sh
