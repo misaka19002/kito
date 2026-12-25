@@ -15,6 +15,11 @@ const SIDEBAR_MIN: f32 = 180.0;
 const SIDEBAR_MAX: f32 = 520.0;
 const EDITOR_MIN: f32 = 150.0;
 const EDITOR_MAX: f32 = 640.0;
+/// Below this width of the content pane the toolbar gives the URL field the row and puts Send
+/// underneath, so it cannot be pushed off the edge.
+const COMPACT: f32 = 560.0;
+/// Width the split widget reserves for its draggable divider.
+const SPLIT: f32 = 5.0;
 /// Left inset per level of the tree.
 const INDENT: f32 = 13.0;
 
@@ -244,22 +249,31 @@ impl App for Kito {
             ui.column().w_fill().h_fill().children(|ui| {
                 header(ui, snapshot, was_dirty);
                 ui.separator();
+                // Inside a resizable pane `ui.available_width()` reports the outer width, not the
+                // pane's, so the pane width is derived from the window and the split here. SPLIT is
+                // the divider the widget reserves between the panes.
+                let pane = (ui.available_width() - *sidebar_width - SPLIT).max(0.0);
                 ui.resizable(sidebar_width)
                     .min(SIDEBAR_MIN)
                     .max(SIDEBAR_MAX)
                     .first(|ui| tree(ui, snapshot, expanded, selected, &mut left))
                     .second(|ui| {
-                        content(
-                            ui,
-                            snapshot,
-                            tabs,
-                            active,
-                            &mut draft,
-                            &mut view,
-                            editor_height,
-                            &mut edits,
-                            &mut right,
-                        )
+                        // The pane's Ui reports the outer width, so the column is given the pane
+                        // width explicitly; everything inside then fills that, not the window.
+                        ui.column().w(pane).h_fill().children(|ui| {
+                            content(
+                                ui,
+                                pane,
+                                snapshot,
+                                tabs,
+                                active,
+                                &mut draft,
+                                &mut view,
+                                editor_height,
+                                &mut edits,
+                                &mut right,
+                            )
+                        })
                     });
             });
 
@@ -443,6 +457,7 @@ fn nodes(
 #[allow(clippy::too_many_arguments)]
 fn content(
     ui: &mut Ui<'_>,
+    pane: f32,
     workspace: &Workspace,
     tabs: &[u64],
     active: &mut Option<u64>,
@@ -472,39 +487,62 @@ fn content(
 
     {
         let request = draft.as_mut().expect("checked above");
+        let ready = !request.url.trim().is_empty();
+
+        // The toolbar has to survive a dragged-wide sidebar: every child gets an explicit width
+        // taken from what is actually left, and below COMPACT the Send button moves to its own
+        // row instead of being pushed off the edge.
+        let width = pane;
+        let compact = width < COMPACT;
+        let method_width = if compact { 92.0 } else { 104.0 };
+        let send_width = 92.0;
+        let gap = 8.0;
+        let inset = 24.0;
+        let mut clicked = false;
+        let mut submitted = false;
 
         ui.row()
             .w_fill()
             .px(12)
             .py(10)
-            .gap(8)
+            .gap(gap)
             .items_center()
             .children(|ui| {
-                *edits |= ui.select(&mut request.method, &METHODS).w(104).changed();
+                *edits |= ui
+                    .select(&mut request.method, &METHODS)
+                    .w(method_width)
+                    .changed();
+                let room = width - inset - method_width - gap;
+                let url_width = if compact {
+                    room.max(140.0)
+                } else {
+                    (room - send_width - gap).max(160.0)
+                };
                 let url = ui
                     .text_input(&mut request.url)
                     .placeholder("https://api.example.com/users")
-                    .w_fill()
+                    .w(url_width)
                     .mono()
                     .response();
                 *edits |= url.changed();
-                let ready = !request.url.trim().is_empty();
-                let clicked = ui
-                    .button("Send")
-                    .primary()
-                    .icon(IconName::Send)
-                    .disabled(!ready || sending)
-                    .response()
-                    .clicked();
-                if sending {
-                    ui.spinner();
-                }
-                if (clicked || url.submitted()) && ready && !sending {
-                    if let Some(id) = active_id {
-                        actions.push(Action::Send(id));
-                    }
+                submitted |= url.submitted();
+                if !compact {
+                    clicked |= send_button(ui, ready, sending);
                 }
             });
+
+        if compact {
+            ui.row().w_fill().px(12).children(|ui| {
+                ui.spacer();
+                clicked |= send_button(ui, ready, sending);
+            });
+        }
+
+        if (clicked || submitted) && ready && !sending {
+            if let Some(id) = active_id {
+                actions.push(Action::Send(id));
+            }
+        }
 
         ui.row()
             .w_fill()
@@ -517,7 +555,7 @@ fn content(
                     .text_input(&mut request.name)
                     .placeholder("Request name")
                     .small()
-                    .w(240)
+                    .w((width - inset - 96.0).clamp(120.0, 240.0))
                     .changed();
                 ui.spacer();
                 if ui
@@ -548,9 +586,24 @@ fn content(
         .max(EDITOR_MAX)
         .first(|ui| {
             let request = draft.as_mut().expect("checked above");
-            editor(ui, request, request_tab, edits);
+            editor(ui, pane, request, request_tab, edits);
         })
         .second(|ui| response_view(ui, response, *sending, response_tab, pretty));
+}
+
+/// The Send button, with the spinner that shows while a request is out.
+fn send_button(ui: &mut Ui<'_>, ready: bool, sending: bool) -> bool {
+    let clicked = ui
+        .button("Send")
+        .primary()
+        .icon(IconName::Send)
+        .disabled(!ready || sending)
+        .response()
+        .clicked();
+    if sending {
+        ui.spinner();
+    }
+    clicked
 }
 
 fn tab_strip(
@@ -616,7 +669,7 @@ fn tab_strip(
     }
 }
 
-fn editor(ui: &mut Ui<'_>, request: &mut Request, tab: &mut usize, edits: &mut bool) {
+fn editor(ui: &mut Ui<'_>, pane: f32, request: &mut Request, tab: &mut usize, edits: &mut bool) {
     ui.row().w_fill().px(12).children(|ui| {
         *edits |= ui.tabs(tab, &REQUEST_TABS).changed();
     });
@@ -627,8 +680,8 @@ fn editor(ui: &mut Ui<'_>, request: &mut Request, tab: &mut usize, edits: &mut b
         .px(12)
         .py(8)
         .children(|ui| match *tab {
-            0 => *edits |= rows_editor(ui, &mut request.params, "No query parameters."),
-            1 => *edits |= rows_editor(ui, &mut request.headers, "No headers."),
+            0 => *edits |= rows_editor(ui, pane, &mut request.params, "No query parameters."),
+            1 => *edits |= rows_editor(ui, pane, &mut request.headers, "No headers."),
             _ => *edits |= body_editor(ui, request),
         });
 }
@@ -714,9 +767,10 @@ fn response_view(
                 }
                 _ => {
                     ui.column().w_fill().gap(4).children(|ui| {
+                        let name_width = (ui.available_width() * 0.35).clamp(80.0, 220.0);
                         for (name, value) in &outcome.headers {
                             ui.row().w_fill().gap(12).children(|ui| {
-                                ui.text(name).mono().text_sm().muted().w(220);
+                                ui.text(name).mono().text_sm().muted().w(name_width);
                                 ui.text(value).mono().text_sm().selectable().w_fill();
                             });
                         }
@@ -728,7 +782,7 @@ fn response_view(
 
 /// The name/value table under Params and Headers. Returns whether anything changed.
 #[allow(clippy::ptr_arg)] // the Add button pushes and the ✕ removes, so the vector itself is used
-fn rows_editor(ui: &mut Ui<'_>, rows: &mut Vec<Param>, empty_hint: &str) -> bool {
+fn rows_editor(ui: &mut Ui<'_>, pane: f32, rows: &mut Vec<Param>, empty_hint: &str) -> bool {
     let mut changed = false;
     let mut remove = None;
 
@@ -737,19 +791,24 @@ fn rows_editor(ui: &mut Ui<'_>, rows: &mut Vec<Param>, empty_hint: &str) -> bool
             ui.text(empty_hint).text_sm().muted();
         }
         for (index, row) in rows.iter_mut().enumerate() {
+            // Explicit widths from what is left: a row of w_fill children overflows the pane once
+            // the sidebar is dragged wide, which is how the value field used to escape the window.
+            let width = pane;
+            let name_width = (width * 0.32).clamp(90.0, 200.0);
+            let value_width = (width - name_width - 96.0).max(110.0);
             ui.row().w_fill().gap(8).items_center().children(|ui| {
                 changed |= ui.checkbox(&mut row.enabled, "").changed();
                 changed |= ui
                     .text_input(&mut row.name)
                     .placeholder("Name")
                     .mono()
-                    .w(200)
+                    .w(name_width)
                     .changed();
                 changed |= ui
                     .text_input(&mut row.value)
                     .placeholder("Value")
                     .mono()
-                    .w_fill()
+                    .w(value_width)
                     .changed();
                 if ui.button("✕").ghost().small().clicked() {
                     remove = Some(index);

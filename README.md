@@ -107,6 +107,23 @@ lipo -create -output kito \
 
 The window follows the system's light or dark appearance.
 
+## Looking at it without a window
+
+cpui draws into memory as well as into a window, which is the quickest way to check a layout
+change — no display, no screenshots of a desktop. `--shot` renders two frames and writes a PNG:
+
+```sh
+cargo run -- --shot /tmp/kito.png --size 1180x760            # dark, 2x
+cargo run -- --shot /tmp/kito-small.png --size 820x520       # smallest allowed window
+cargo run -- --shot /tmp/kito-light.png --size 1180x760 --light
+cargo run -- --shot /tmp/kito.png --size 900x600 --scale 1   # 1x pixels
+```
+
+The content pane sizes itself from the window and the sidebar width rather than from
+`ui.available_width()`, which inside a split reports the outer width — that is what keeps Send
+reachable once the sidebar is dragged wide. Below 560 px of pane the Send button moves under the
+URL field instead of being pushed off the edge.
+
 ## Where things live
 
 Everything lives in `~/.kito/workspace.json` — collections, folders, requests. Deleting it starts
